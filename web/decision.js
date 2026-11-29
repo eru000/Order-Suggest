@@ -21,10 +21,8 @@ window.MealDiscovery = (() => {
       node.addEventListener('click', () => onAction(payload, label));
       return node;
     };
-    const header = element('div', 'discovery-eyebrow',
-      view.type === 'selection' ? '這餐的選擇' : '一起選一餐');
-    header.appendChild(element('span', '', view.restaurant || ''));
-    root.appendChild(header);
+    root.appendChild(element('div', 'discovery-eyebrow',
+      view.type === 'selection' ? '這餐的選擇' : '一起選一餐'));
     root.appendChild(element('h2', 'discovery-title', view.message));
     if (view.dataNote) root.appendChild(element('p', 'discovery-hint', view.dataNote));
     if (view.answer) root.appendChild(element('p', 'discovery-answer', view.answer));

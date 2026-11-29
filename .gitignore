@@ -85,3 +85,10 @@ desktop.ini
 .idea/
 
 docs/
+
+# ── 第七項實拍菜單（Wikimedia 原圖與衍生圖體積大，原圖以 菜單照片資料/ 的
+#    _Wikimedia_download_manifest.csv 與 evals/realphoto/cases/manifest.json 的雜湊追溯）──
+evals/realphoto/cases/**/*.jpg
+evals/realphoto/occlusion/**/*.jpg
+evals/realphoto/_preview/
+evals/results/realphoto/ocr_cache/

@@ -23,6 +23,7 @@ tests/test_table_policy_evidence.py 檢查這裡的常數與推導結果一致�
 
 from __future__ import annotations
 
+import itertools
 import math
 import re
 from dataclasses import dataclass
@@ -426,8 +427,13 @@ def min_table_cost(
     policy: TablePolicy | None = None,
     must_have: str | None = None,
     people: int | None = None,
+    must_cover: tuple[str, ...] = (),
 ) -> float | None:
     """size 道、守住同類上限（且含 must_have 類）的一桌，最低可能總價；湊不出來回 None。
+
+    must_cover：另外必須各含一道的食物類別（例如這一桌已經放進來的必備類別）。各類別
+    的桶互不重疊，對每個類別選一個桶、各強制放該桶最便宜的一道再貪婪，窮舉桶的組合
+    取最小值，仍是精確解（理由同下）。
 
     同類上限構成分割擬陣（partition matroid，各類容量可以不同），在擬陣上依價格
     由低到高貪婪挑選就是最低總價。強制包含某個桶時先放該桶最便宜的一道再貪婪，
@@ -444,7 +450,8 @@ def min_table_cost(
         key=lambda row: float(row["price"]),
     )
 
-    def solve(forced: str | None) -> float | None:
+    def solve(forced: str | tuple[str, ...] | None) -> float | None:
+        forced_buckets = (forced,) if isinstance(forced, str) else (forced or ())
         chosen: list[dict[str, Any]] = []
         counts: dict[str, int] = {}
 
@@ -456,11 +463,12 @@ def min_table_cost(
             counts[bucket] = counts.get(bucket, 0) + 1
             return True
 
-        if forced is not None:
-            first = next((row for row in priced if _bucket(row) == forced), None)
-            if first is None or size < 1:
+        if len(forced_buckets) > size:
+            return None
+        for bucket in forced_buckets:
+            first = next((row for row in priced if _bucket(row) == bucket), None)
+            if first is None or size < 1 or not add(first):
                 return None
-            add(first)
         for row in priced:
             if len(chosen) >= size:
                 break
@@ -469,10 +477,12 @@ def min_table_cost(
             return None
         return sum(float(row["price"]) for row in chosen)
 
-    if must_have is None:
+    groups = tuple(dict.fromkeys(((must_have,) if must_have else ()) + tuple(must_cover)))
+    if not groups:
         return solve(None)
-    costs = [cost for bucket in FOOD_GROUPS.get(must_have, (must_have,))
-             if (cost := solve(bucket)) is not None]
+    options = [FOOD_GROUPS.get(group, (group,)) for group in groups]
+    costs = [cost for combo in itertools.product(*options)
+             if (cost := solve(tuple(combo))) is not None]
     return min(costs) if costs else None
 
 
@@ -536,8 +546,12 @@ def diagnose_table(
         elif budget is not None and all(row.get("price") is None for row in remaining):
             cause = "price_unknown"
         elif budget is not None and not fits(
-            min_table_cost(candidate_rows, len(picked) + 1, policy, people=people)
+            min_table_cost(candidate_rows, len(picked) + 1, policy, people=people,
+                           must_cover=tuple(covered))
         ):
+            # 保留這一桌已經放進來的必備類別，多排一道就超出預算 → 是預算不夠，
+            # 不是組合沒挑到。（2026-11-28 第七項：原本只守同類上限、不含必備類別，
+            # 預算剛好等於最低總價時會把預算不足誤報成 search_not_found。）
             cause = "over_budget"
         else:
             cause = "search_not_found"
@@ -577,8 +591,8 @@ def describe_unmet(unmet: list[dict[str, Any]]) -> str:
                 "excluded_by_user": f"符合你條件的品項只湊得出 {picked} 道（建議 {target} 道）",
                 "absent_in_menu": f"菜單上的品項只湊得出 {picked} 道（建議 {target} 道）",
                 "search_not_found": (
-                    f"這次排出 {picked} 道（建議 {target} 道）；預算其實夠多點幾道，"
-                    "較貴的必備菜佔掉了預算，可以換掉較貴的菜再試"
+                    f"這次排出 {picked} 道（建議 {target} 道）；預算內其實還能再加菜，"
+                    "但這次的組合沒有排進去，可以按「換一道」換掉較貴的菜再試"
                 ),
             }[entry["cause"]])
     return "；".join(sentences)

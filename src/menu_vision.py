@@ -176,6 +176,24 @@ def _coerce_item(raw_item: Any) -> Optional[Dict[str, Any]]:
     return None
 
 
+# 模型寫提醒時常直接抄 schema 的欄位名（「chili_count 與 spice_level 皆未標示」），
+# 使用者看不懂；顯示前換成中文（2026-11-29 鼎泰豐展示實測）。
+_WARNING_FIELD_NAMES = (
+    (re.compile(r"\b(?:chili_count|chiliCount)\s*(?:與|和|及|、|/|or|and)\s*"
+                r"(?:spice_level|spiceLevel)\b"), "辣度"),
+    (re.compile(r"\b(?:chili_count|chiliCount)\b"), "辣椒圖示"),
+    (re.compile(r"\b(?:spice_level|spiceLevel)\b"), "辣度"),
+    (re.compile(r"\b(?:restaurant_name|restaurantName)\b"), "店名"),
+)
+
+
+def readable_warning(text: str) -> str:
+    for pattern, label in _WARNING_FIELD_NAMES:
+        text = pattern.sub(label, text)
+    # 換完後中文字之間不該留著原本隔開英文的空白
+    return re.sub(r"(?<=[\u4e00-\u9fff])\s+(?=[\u4e00-\u9fff])", "", text).strip()
+
+
 def normalize_vision_result(raw: Any, restaurant_hint: str = "") -> Dict[str, Any]:
     """Normalize untrusted model JSON without treating model confidence as quality."""
     if isinstance(raw, list):
@@ -308,7 +326,11 @@ def normalize_vision_result(raw: Any, restaurant_hint: str = "") -> Dict[str, An
         "confidence": legacy_confidence,
         "categories": categories,
         "conflicts": conflicts,
-        "warnings": [str(value)[:200] for value in raw.get("warnings", []) if str(value).strip()][:8]
+        "warnings": [
+            readable_warning(str(value))[:200]
+            for value in raw.get("warnings", [])
+            if str(value).strip()
+        ][:8]
         if isinstance(raw.get("warnings"), list)
         else [],
     }
@@ -382,14 +404,29 @@ def _tiling_enabled() -> bool:
     return os.getenv("VISION_TILES", "0").strip().lower() in {"1", "true", "yes", "on"}
 
 
-def _call_vision(
+# 學校 API 前面的閘道約 125 秒就回 HTTP 524（或 504），但伺服器會繼續把結果算完並快取，
+# 所以同一個請求晚一點再送，通常幾秒就拿到結果。實測（第七項與 5.5／B′ 的 73 次 524，
+# 每次間隔 60 秒）：第 1 次重送成功 48 次，第 2 次重送再成功 16 次，合計 64/73；
+# 3 次仍是 524，6 次重送後回應無法解析。等待秒數只驗證過 60 秒。
+GATEWAY_TIMEOUT_MARKERS = ("HTTP 524", "HTTP 504")
+DEFAULT_GATEWAY_RETRIES = 2
+DEFAULT_GATEWAY_RETRY_WAIT = 60.0
+
+
+def _is_gateway_timeout(exc: BaseException) -> bool:
+    if not isinstance(exc, RuntimeError):
+        return False
+    return any(marker in str(exc) for marker in GATEWAY_TIMEOUT_MARKERS)
+
+
+def _invoke_vision(
     vision_func: Any,
     prompt: str,
     image_url: str | Sequence[str],
     *,
     model: str,
-    timeout: float = 180.0,
-    temperature: float = 0.0,
+    timeout: float,
+    temperature: float,
 ) -> str:
     try:
         return vision_func(prompt, image_url=image_url, model=model, timeout=timeout, temperature=temperature)
@@ -399,6 +436,37 @@ def _call_vision(
         if "unexpected keyword" not in str(exc):
             raise
         return vision_func(prompt, image_url=image_url, timeout=timeout)
+
+
+def _call_vision(
+    vision_func: Any,
+    prompt: str,
+    image_url: str | Sequence[str],
+    *,
+    model: str,
+    timeout: float = 180.0,
+    temperature: float = 0.0,
+    sleep: Any = time.sleep,
+) -> str:
+    """呼叫 VLM；閘道逾時（524／504）時等一下再送同一個請求，最多 VISION_GATEWAY_RETRIES 次。
+
+    只重送閘道逾時：其他錯誤（401、解析失敗、模型不存在）重送也不會變，照原樣往上丟，
+    由呼叫端決定是否改用備用模型。
+    """
+    retries = max(0, _int_env("VISION_GATEWAY_RETRIES", DEFAULT_GATEWAY_RETRIES))
+    wait = max(0.0, _float_env("VISION_GATEWAY_RETRY_WAIT", DEFAULT_GATEWAY_RETRY_WAIT))
+    attempt = 0
+    while True:
+        try:
+            return _invoke_vision(vision_func, prompt, image_url, model=model, timeout=timeout,
+                                  temperature=temperature)
+        except RuntimeError as exc:
+            if attempt >= retries or not _is_gateway_timeout(exc):
+                raise
+            attempt += 1
+            emit("menu_vision.gateway_retry", model=model, attempt=attempt, waitSeconds=wait)
+            print(f"[Vision] {model} 閘道逾時，{wait:g} 秒後重送（第 {attempt}／{retries} 次）")
+            sleep(wait)
 
 
 def _name_key(value: str) -> str:
@@ -414,6 +482,21 @@ def _names_conflict(hint: str, detected: str) -> bool:
         return False
     left, right = _name_key(hint), _name_key(detected)
     return left not in right and right not in left and SequenceMatcher(None, left, right).ratio() < 0.72
+
+
+LAYOUT_RULES = """一列兩價：同一列印了兩個價格，而表頭或旁邊標明兩種價格的意義（例如正價／下午茶價、位／例、貴賓房／散座、內用／外帶），要為每一種價格各輸出一項，品名後面加上那個標籤，例如「木桶三蝦炒飯（下午茶）」。原價被劃線、或標明「原價」與「特價／優惠價」時，只輸出現在的價格，不要另列原價。不要把兩個價格合併成一項。
+套餐、合菜、宴席：一個標題本身帶價格（例如「冠軍宴12位餐 $2988」「北園午餐A $468」「4款海鮮小菜 $178」），它就是一個可點的品項，用標題當品名、輸出該價格。標題底下列出的菜色、或「任選兩款」底下的選項，沒有自己的價格，是套餐內容，不要逐道列成品項。"""
+
+
+def _layout_rules_enabled() -> bool:
+    """VISION_LAYOUT_RULES：一列兩價與套餐結構的提示（2026-11-28 第七項事後修正）。
+
+    預設關閉（與 freeze-final／freeze-v2 的提示詞逐字相同）。事後重測：規則針對的
+    北園頁面在封存組 326→357，但沒參與設計規則的校準組 217→216，且「任選」規則與
+    「每款各自有價」的版面衝突（德釗記早餐腸粉 12→9）。比照 VISION_PRICE_TEXT 的
+    慣例，沒有在獨立資料上證明有益前不開成預設。見 log.txt 第七項事後修正。
+    """
+    return os.getenv("VISION_LAYOUT_RULES", "0").strip().lower() in {"1", "true", "yes", "on"}
 
 
 def _price_text_enabled() -> bool:
@@ -486,6 +569,7 @@ def _tile_prompt(
     schema: dict[str, Any] = {"categories": [{"title": "分類", "items": [item_schema]}]}
     if ask_identity:
         schema = {"restaurant_name": "", **schema}
+    layout_rules = "\n" + LAYOUT_RULES if _layout_rules_enabled() else ""
     where = (
         "這是整張菜單的完整照片。"
         if tile_id == "full"
@@ -497,7 +581,7 @@ def _tile_prompt(
 被手寫線劃過的印刷品項仍要保留。{_price_rule()}
 {SPICE_OCR_RULE}
 共用價格框：價格若寫在括號或圓角框裡，標著大／小（或大碗小碗、L／S），而且那個框在版面上涵蓋整欄或一整組品項，代表那一組的每一項都同時有這兩種價格，而不是上面幾項算一種、下面幾項算另一種。遇到這種情形要為每個尺寸各輸出一項，品名後面加上（大）或（小）——例如同一欄的「乾麵」要輸出「乾麵（大）」55 與「乾麵（小）」45 兩項。
-配料與加點若自己掛一塊牌子、或自己佔一行並帶著自己的價格（例如吊牌上的「麵 20元」「蛋 20元」），那就是品項，品名只有一兩個字也一樣要列。但附在分類標題或某一項旁邊的加價說明（例如「（加蛋10元）」「加大+10」）是註解不是品項，不要列。{identity_rule}
+配料與加點若自己掛一塊牌子、或自己佔一行並帶著自己的價格（例如吊牌上的「麵 20元」「蛋 20元」），那就是品項，品名只有一兩個字也一樣要列。但附在分類標題或某一項旁邊的加價說明（例如「（加蛋10元）」「加大+10」）是註解不是品項，不要列。{layout_rules}{identity_rule}
 只回傳 JSON：{json.dumps(schema, ensure_ascii=False)}"""
 
 

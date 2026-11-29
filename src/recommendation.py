@@ -146,6 +146,10 @@ def _target_count(people: int, divisor: int) -> int:
     return max(1, math.ceil(people / divisor))
 
 
+def _service_unknown(prefs: dict[str, Any]) -> bool:
+    return "serviceRate" in prefs and prefs["serviceRate"] is None
+
+
 def _meta(
     prefs: dict[str, Any],
     budget: float | None,
@@ -161,7 +165,8 @@ def _meta(
         "spiceLevel": prefs.get("spiceLevel"),
         "spiceMaximum": strict_spice_limit(prefs),
         "cuisine": prefs.get("cuisine"),
-        "serviceRate": service_rate,
+        # 呼叫端明確傳 serviceRate=None 表示菜單沒標服務費：不估算，回傳 None
+        "serviceRate": None if _service_unknown(prefs) else service_rate,
         "estimatedSubtotal": round(subtotal, 2),
         "estimatedTotal": round(subtotal * (1 + service_rate), 2),
     }
@@ -208,7 +213,11 @@ def _recommend_impl(
     except (TypeError, ValueError):
         people = 1
     need_drink = bool(prefs.get("needDrink", policy.default_need_drink))
-    service_rate = max(0.0, min(1.0, float(prefs.get("serviceRate", policy.service_rate))))
+    # 沒指定時沿用政策預設（評測與既有呼叫不變）；明確給 None 代表菜單沒標服務費，
+    # 不能自己假設 10%——以前一般問法會說「加服務費約 1386 元」，按鈕選餐卻說
+    # 「服務費未提供」（2026-11-29 展示實測）。
+    raw_rate = prefs.get("serviceRate", policy.service_rate)
+    service_rate = 0.0 if raw_rate is None else max(0.0, min(1.0, float(raw_rate)))
     if budget is not None and prefs.get("budgetBasis") == "per_person":
         budget *= people
 

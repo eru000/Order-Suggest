@@ -22,7 +22,26 @@ LLM 只該負責「怎麼說」，不能改「推薦什麼」。
 from __future__ import annotations
 
 import re
+from functools import lru_cache
 from typing import Any
+
+try:  # 繁簡字形對齊（純 Python 套件 opencc-python-reimplemented）。沒裝時退回逐字比對。
+    from opencc import OpenCC
+
+    _T2S: Any = OpenCC("t2s")
+except ImportError:  # pragma: no cover - 依賴缺漏時不影響產品啟動
+    _T2S = None
+
+
+@lru_cache(maxsize=4096)
+def _fold(text: str) -> str:
+    """只消除字形差異（雞／鷄／鸡、線／綫、麵／面）再比對菜名。
+
+    2026-11-28 第七項實拍校準組：菜單是簡體（冰镇黄鳝片），LLM 忠實地寫成繁體
+    （冰鎮黃鱔片），逐字比對判成 missing_items 而誤擋。
+    """
+    return _T2S.convert(text) if _T2S is not None else text
+
 
 _MONEY = re.compile(
     r"(?:NT\$|\$|＄)\s*([\d,]+(?:\.\d+)?)"
@@ -48,9 +67,12 @@ def _cn_number(run: str) -> int | None:
         return int("".join(str(_CN_DIGITS[ch]) for ch in run)) if len(run) >= 2 else None
     total = section = digit = 0
     last_unit = 1
+    zero_gap = False  # 「四百零三」：零之後的尾數是個位，不是十位
     for ch in run:
         if ch in _CN_DIGITS:
             digit = _CN_DIGITS[ch]
+            if digit == 0:
+                zero_gap = True
         else:
             unit = _CN_UNITS[ch]
             if unit == 10000:
@@ -60,9 +82,10 @@ def _cn_number(run: str) -> int | None:
                 section += (digit or 1) * unit
                 digit = 0
             last_unit = unit
+            zero_gap = False
     # 「八百一」＝810、「一千二」＝1200：尾數接在最後一個單位的下一位
     if digit:
-        section += digit * (last_unit // 10 if last_unit >= 100 else 1)
+        section += digit * (last_unit // 10 if last_unit >= 100 and not zero_gap else 1)
     return total + section or None
 
 
@@ -100,6 +123,7 @@ def _aliases(name: str) -> list[str]:
 
 
 def is_mentioned(name: str, text: str) -> bool:
+    name, text = _fold(name), _fold(text)
     lowered = text.lower()
     for alias in _aliases(name):
         if alias.lower() in lowered:
@@ -172,7 +196,9 @@ def fact_check(text: str, rec: dict[str, Any], menu_names: list[str]) -> dict[st
         derived += [v / people for v in (budget, subtotal, total) if v is not None]  # 每人
     allowed.update(round(v, 2) for v in derived if v is not None)
     numbers = []
-    for match in _MONEY.finditer(to_arabic(text)):
+    approximate: dict[float, float] = {}
+    converted = to_arabic(text)
+    for match in _MONEY.finditer(converted):
         raw = (match.group(1) or match.group(2)).replace(",", "")
         try:
             value = round(float(raw), 2)
@@ -180,17 +206,28 @@ def fact_check(text: str, rec: dict[str, Any], menu_names: list[str]) -> dict[st
             continue
         if value >= MIN_MONEY:
             numbers.append(value)
+            # 「三十幾」「三百多」是一個區間：30 ≤ 金額 < 40（2026-11-28 第七項）
+            if converted[match.end():match.end() + 1] in ("幾", "多") and value.is_integer():
+                approximate[value] = 10 ** (len(str(int(value))) - 1)
     # 未推薦的菜名若只是推薦品名（或分類）的一部分就不算，避免推薦「鴨肉飯」時
     # 「鴨肉」被誤判；但「松阪豬肉飯」不是推薦品「松阪豬肉(盤)」的一部分，照算。
     covering = [n for n in names if n] + [_core_name(n) for n in names if n] + [
         str(i.get("category") or "") for i in items if i.get("category")
     ]
+    folded_text = _fold(text)
+    folded_names = {_fold(n) for n in names}
+    folded_covering = [_fold(other) for other in covering]
     invented = [
         name for name in menu_names
-        if len(name) >= MIN_INVENTED_NAME and name not in names and name in text
-        and not any(name in other for other in covering)
+        if len(name) >= MIN_INVENTED_NAME and _fold(name) not in folded_names
+        and _fold(name) in folded_text
+        and not any(_fold(name) in other for other in folded_covering)
     ]
-    unsupported = [n for n in numbers if not any(abs(n - a) <= TOLERANCE for a in allowed)]
+    unsupported = [
+        n for n in numbers
+        if not any(abs(n - a) <= TOLERANCE for a in allowed)
+        and not (n in approximate and any(n <= a < n + approximate[n] for a in allowed))
+    ]
     return {
         "itemCount": len(names),
         "itemsMentioned": len(mentioned),

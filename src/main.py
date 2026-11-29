@@ -378,8 +378,9 @@ def _fallback_format(rec: Dict[str, object]) -> str:
             {"title": SECTION_TITLES.get(section_key, f"🍽️ {section_key}"), "items": []},
         )["items"].append(entry)
 
-    service_fee = round(subtotal * 0.1, 1)
-    total = subtotal + service_fee
+    rate = meta.get("serviceRate", 0.1) if isinstance(meta, dict) else 0.1
+    service_fee = round(subtotal * rate, 1) if isinstance(rate, (int, float)) else None
+    total = subtotal + (service_fee or 0.0)
 
     lines: List[str] = []
 
@@ -416,8 +417,11 @@ def _fallback_format(rec: Dict[str, object]) -> str:
     lines.append("")
     lines.append(" 預算試算")
     lines.append(f"餐點小計：約 $ {subtotal:.0f}")
-    lines.append(f"10% 服務費：約 $ {service_fee:.0f}")
-    lines.append(f"總計：約 $ {total:.0f}")
+    if service_fee is None:
+        lines.append("服務費：菜單沒有標示，結帳金額請向店家確認")
+    else:
+        lines.append(f"{rate * 100:g}% 服務費：約 $ {service_fee:.0f}")
+        lines.append(f"總計：約 $ {total:.0f}")
     if isinstance(budget, (int, float)):
         diff = float(budget) - total
         if diff >= 0:
@@ -563,14 +567,23 @@ def _build_recommendation_prompt(
     maximum    = meta.get("spiceMaximum")
     spice_limit = maximum if type(maximum) is int else None
 
-    # 計算總價（含 10% 服務費）
+    if meta.get("drinkStated") is False:
+        drink_line = "飲料：使用者沒有提到，不要說使用者要飲料或不要飲料"
+    else:
+        drink_line = f"是否需要飲料：{'需要' if need_drink else '未特別需要'}"
+    # 服務費只用推薦結果帶回的比例；None 代表菜單沒標，不估算。
     subtotal = sum(
         float(it.get("price") or 0)
         for it in items
         if isinstance(it, dict) and it.get("price") is not None
     )
-    service = round(subtotal * 0.1, 1)
-    total   = subtotal + service
+    rate = meta.get("serviceRate", 0.1)
+    if isinstance(rate, (int, float)):
+        service_line = f"- 服務費估算（菜單標示 {rate * 100:g}%）：NT${subtotal * rate:.0f}"
+        total_line = f"- 合計估算：NT${subtotal * (1 + rate):.0f}"
+    else:
+        service_line = "- 服務費：菜單沒有標示，不要自行估算服務費或含服務費的總額"
+        total_line = f"- 合計估算（不含服務費）：NT${subtotal:.0f}"
 
     # 推薦器的 notes 以前沒進過 prompt，等於「成分無法確認」這類提醒寫了也沒人看得到。
     rec_notes = str(rec.get("notes") or "").strip() if isinstance(rec, dict) else ""
@@ -598,10 +611,10 @@ def _build_recommendation_prompt(
 目前估算：
 - 人數：{people or "未指定"}
 - 預算：{f"NT${int(budget)}" if budget else "未指定"}
-- 是否需要飲料：{"需要" if need_drink else "未特別需要"}
+- {drink_line}
 - 小計：NT${subtotal:.0f}
-- 服務費估算：NT${service:.0f}
-- 合計估算：NT${total:.0f}
+{service_line}
+{total_line}
 {notes_block}
 判斷時注意：
 - 出現「必須轉達給使用者的提醒」時，一定要在回覆裡講出來，不可以省略。
@@ -710,8 +723,16 @@ def prepare_recommendation(
     # 固定 5 項對一個人剛好，對四個人就太少——會出現「六百塊預算只點兩百」。
     people = prefs.get("people")
     top_k = max(5, min(8, people * 2)) if isinstance(people, int) and people > 0 else 5
-    result = ollama_recommend(menu, prefs, top_k=top_k, model=model)
+    # 服務費只用菜單上標示的比例；沒標就是未知（None），不自行假設 10%。
+    # 和按鈕選餐（decision_service）用同一個 service_rate，兩條路才不會說法不一。
+    from decision_catalog import service_rate as menu_service_rate
+    call_prefs = {**prefs, "serviceRate": menu_service_rate(menu, "")}
+    result = ollama_recommend(menu, call_prefs, top_k=top_k, model=model)
     meta = result.get("meta") if isinstance(result, dict) else {}
+    if isinstance(meta, dict):
+        # needDrink 沒說時是推薦引擎的預設值 True；提示詞要分得出「使用者說要」
+        # 和「系統預設」，否則 LLM 會回「飲料您說需要」（2026-11-29 展示實測）。
+        meta["drinkStated"] = "needDrink" in prefs
     estimated_total = meta.get("estimatedTotal") if isinstance(meta, dict) else None
     budget = meta.get("budget") if isinstance(meta, dict) else None
     emit(

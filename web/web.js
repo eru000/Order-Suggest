@@ -1132,10 +1132,12 @@
     if (visionTicker) { window.clearInterval(visionTicker); visionTicker = null; }
   };
 
+  // 辨識是整張圖一次呼叫（不再分塊、校對）。學校 API 的閘道約 125 秒會逾時，
+  // 後端會等一下自動重送同一個請求（menu_vision._call_vision），這段時間要讓使用者知道還在跑。
   const describeElapsed = (seconds) => {
-    if (seconds < 12) return '正在讀整張圖，判斷版面與店名。';
-    if (seconds < 40) return '正在分塊辨識。照片越大切得越多塊，每塊都要各跑一次，所以會久一點。';
-    return '正在做最後校對，逐項對照原圖修正錯字與價格。';
+    if (seconds < 15) return '正在把整張菜單送去辨識，同時判斷店名。';
+    if (seconds < 120) return '正在逐項讀出菜名與價格，品項多的菜單常要一到兩分鐘。';
+    return '伺服器回應比較慢，系統會自動再送一次，通常再等一下就會有結果，請不要關閉視窗。';
   };
 
   const formatVisionFileSize = (bytes) => {

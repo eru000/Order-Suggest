@@ -179,7 +179,14 @@ def _budget(text: str) -> tuple[float | None, str]:
 
 
 def _split_terms(value: str) -> list[str]:
-    stopped = re.split(r"[。；;！？!?，,\n\t　]|\s+(?=要|想|改|預算|\d+\s*人)", value, maxsplit=1)[
+    # 空白後面接問句、請求或金額，是下一個子句，不是同一串食材：「不吃辣 可以怎麼點餐
+    # 不超過1500元」以前會把「可以怎麼點餐」「不超過1500元」都存成忌口（2026-11-29 展示實測）。
+    stopped = re.split(
+        r"[。；;！？!?，,\n\t　]|\s+(?=要|想|改|預算|\d+\s*人|可以|怎麼|如何|幫|請|推薦"
+        r"|不超過|不要超過|最多|[0-9０-９])",
+        value,
+        maxsplit=1,
+    )[
         0
     ]
     return [
@@ -215,6 +222,11 @@ _NOT_FOOD = {
     "我", "你", "他", "她", "也", "就", "先", "這次", "這餐", "這一餐", "今天", "現在",
     "全部", "都", "飲料",
 }
+# 問句、請求與金額條件不會是菜名（第二道防線，_split_terms 沒切開時擋下來）
+_NOT_ITEM = re.compile(
+    r"[嗎呢？?]$|怎麼|如何|可以|推薦|點餐|幫我|請問|不超過|以內|以下|最多"
+    r"|[0-9０-９]+\s*(?:元|塊)"
+)
 _DISLIKE_LEADING = re.compile(rf"^(?:{_DISLIKE_CUES}|別吃|別)+")
 _DISLIKE_JOIN = re.compile(rf"(?:而且|也|還|且)\s*(?={_DISLIKE_CUES})")
 _LIKE_LEADING = re.compile(r"^[吃喝點來]+")
@@ -241,7 +253,8 @@ def _add_dislike(parsed: ParsedPreferences, raw: str, noise: set[str]) -> None:
     term = re.sub(r"[的了啦喔吧呢]+$", "", term).strip()
     if (
         not term or term in noise or term in _NOT_FOOD or "過敏" in term
-        or _META_TERMS.search(term) or re.search(r"預算|上限|價格|標價|價錢", term)
+        or _META_TERMS.search(term) or _NOT_ITEM.search(term)
+        or re.search(r"預算|上限|價格|標價|價錢", term)
         or term in parsed.dislikes
     ):
         return
@@ -361,7 +374,7 @@ def parse_preferences(
     for match in LIKE_CUES.finditer(source):
         for raw in _split_terms(source[match.end() :]):
             term = _clean_like(raw)
-            if not term or term in spice_noise or "過敏" in term:
+            if not term or term in spice_noise or "過敏" in term or _NOT_ITEM.search(term):
                 continue
             if term in parsed.dislikes or term in parsed.likes:
                 continue
