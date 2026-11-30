@@ -656,3 +656,123 @@ class ThinkingModelResponseTests(unittest.TestCase):
         self.assertEqual(messages[0]["role"], "system")
         self.assertIn("submit_menu_json", messages[0]["content"])
         self.assertTrue(api_chat.call_args.kwargs["json_mode"])
+
+
+class GatewayTimeoutRetryTests(unittest.TestCase):
+    """閘道逾時（HTTP 524／504）自動重送。
+
+    學校 API 前面的閘道約 125 秒就回 524，但伺服器會把結果算完並快取，所以同一個
+    請求晚一點再送通常幾秒就回來。實測第七項、5.5 與 B′ 收據中第一次呼叫就 524 的
+    73 次：第 1 次重送成功 48 次、第 2 次再成功 16 次，合計 64/73（88%）。所以 524
+    不該被當成「模型不可用」而直接降級到備用模型，更不該要使用者自己重新上傳。
+
+    這幾項在 2026-11-28 的 log.txt 裡記為新增（431 項＝原 426＋5），但只有產品程式
+    推上 GitHub，測試留在本機（實測 422 項）。這裡補回來，並釘住重送只對閘道逾時
+    生效這件事。
+    """
+
+    def setUp(self):
+        self.waits = []
+
+    def _sleep(self, seconds):
+        self.waits.append(seconds)
+
+    def test_retries_gateway_timeout_then_succeeds(self):
+        calls = []
+
+        def vision(prompt, **kwargs):
+            calls.append(kwargs.get("model"))
+            if len(calls) == 1:
+                raise RuntimeError("model API request failed: HTTP 524 <html>timeout</html>")
+            return "{}"
+
+        # clear=True 讓兩個環境變數回到預設值（重送 2 次、等 60 秒）
+        with mock.patch.dict(os.environ, {}, clear=True):
+            out = menu_vision._call_vision(vision, "p", "u", model="primary", sleep=self._sleep)
+
+        self.assertEqual(out, "{}")
+        self.assertEqual(calls, ["primary", "primary"], "重送要用同一個模型")
+        self.assertEqual(self.waits, [60.0], "預設等待只驗證過 60 秒")
+
+    def test_raises_after_retries_exhausted(self):
+        calls = []
+
+        def vision(prompt, **kwargs):
+            calls.append(1)
+            raise RuntimeError("model API request failed: HTTP 504")
+
+        env = {"VISION_GATEWAY_RETRIES": "2", "VISION_GATEWAY_RETRY_WAIT": "0"}
+        with mock.patch.dict(os.environ, env, clear=False):
+            with self.assertRaises(RuntimeError):
+                menu_vision._call_vision(vision, "p", "u", model="primary", sleep=self._sleep)
+
+        self.assertEqual(len(calls), 3, "第一次加兩次重送")
+        self.assertEqual(self.waits, [0.0, 0.0])
+
+    def test_does_not_retry_non_gateway_errors(self):
+        """401、解析失敗這類錯誤重送也不會變，要立刻往上丟給降級邏輯。"""
+        calls = []
+
+        def vision(prompt, **kwargs):
+            calls.append(1)
+            raise RuntimeError('model API request failed: HTTP 401 {"type":"expired_key"}')
+
+        with mock.patch.dict(os.environ, {"VISION_GATEWAY_RETRY_WAIT": "0"}, clear=False):
+            with self.assertRaises(RuntimeError):
+                menu_vision._call_vision(vision, "p", "u", model="primary", sleep=self._sleep)
+
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(self.waits, [])
+
+    def test_retries_can_be_disabled(self):
+        calls = []
+
+        def vision(prompt, **kwargs):
+            calls.append(1)
+            raise RuntimeError("model API request failed: HTTP 524")
+
+        with mock.patch.dict(os.environ, {"VISION_GATEWAY_RETRIES": "0"}, clear=False):
+            with self.assertRaises(RuntimeError):
+                menu_vision._call_vision(vision, "p", "u", model="primary", sleep=self._sleep)
+
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(self.waits, [])
+
+    def test_analyze_recovers_from_gateway_timeout_without_model_fallback(self):
+        """整條流程能從 524 恢復，而且不算成「改用備用模型」。
+
+        重送成功就不該觸發降級：降級會把 quality 分數壓到 0.7 並附上警告，
+        等於把一次可自動恢復的逾時說成主要模型壞掉。
+        """
+        buffer = io.BytesIO()
+        Image.new("RGB", (64, 64), "white").save(buffer, "PNG")
+        calls = []
+        payload = json.dumps(
+            {"restaurant_name": "小店",
+             "categories": [{"name": "麵", "items": [{"dish": "乾麵", "price": 45}]}]},
+            ensure_ascii=False,
+        )
+
+        def vision(prompt, **kwargs):
+            calls.append(kwargs.get("model"))
+            if len(calls) == 1:
+                raise RuntimeError("model API request failed: HTTP 524")
+            return payload
+
+        env = {
+            "VISION_MODEL": "primary",
+            "VISION_VERIFY_MODEL": "backup",
+            "VISION_GATEWAY_RETRY_WAIT": "0",
+        }
+        with mock.patch.dict(os.environ, env, clear=False):
+            result = menu_vision.analyze_menu_image(
+                buffer.getvalue(), "image/png", vision_func=vision
+            )
+
+        self.assertEqual(result["categories"][0]["items"][0]["name"], "乾麵")
+        self.assertEqual(calls[:2], ["primary", "primary"], "重送不該換成備用模型")
+        self.assertFalse(result["quality"]["modelFallback"])
+        self.assertEqual(
+            [w for w in result["warnings"] if "無法使用" in w], [],
+            "自動恢復的逾時不該留下降級警告",
+        )
