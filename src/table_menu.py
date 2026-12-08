@@ -71,12 +71,19 @@ BUCKET_RULES: tuple[tuple[str, str], ...] = (
 _SIZE_SUFFIX = re.compile(r"\s*[（(][^（）()]*[）)]\s*$")
 
 
+# 「鵝油桂竹筍」的鵝是油不是肉，整道其實是青菜；「鵝油高麗菜」本來就判對，
+# 只因為高麗菜是明確的蔬菜字。判葷素前先把「X油」這種烹調用油拿掉，
+# 「控肉桂竹筍」的肉不是油，仍然會留在肉類。
+_COOKING_FAT = re.compile(r"(雞|豬|牛|鴨|鵝|羊)油")
+
+
 def _is_vegetable(value: str) -> bool:
     if any_term(VEGETABLE_TERMS, value):
         return True
     # 補充的蔬菜字也當成葷素同名處理：「絲瓜蛤蠣」「蒼蠅頭」有葷料就不算青菜
+    without_fat = _COOKING_FAT.sub("", value)
     return any_term((*AMBIGUOUS_VEGETABLE_TERMS, *TABLE_VEGETABLE_TERMS), value) and not any_term(
-        (*MEAT_TERMS, *SEAFOOD_TERMS, *TABLE_MEAT_TERMS, *TABLE_SEAFOOD_TERMS), value
+        (*MEAT_TERMS, *SEAFOOD_TERMS, *TABLE_MEAT_TERMS, *TABLE_SEAFOOD_TERMS), without_fat
     )
 
 
@@ -353,14 +360,20 @@ def compose_table(
             if not options:
                 return False
             if per_dish is not None:
-                # 挑最接近「每道平均預算」的，才不會湊出一桌小菜或一桌大菜。
+                # 先看使用者點名想吃的，再挑最接近「每道平均預算」的，才不會湊出
+                # 一桌小菜或一桌大菜。preferenceScore 由 recommendation.py 算好帶進來；
+                # 原本這裡沒看它，使用者說「我想吃松阪豬」時一桌菜會和沒說完全相同。
                 options.sort(key=lambda row: (
-                    row.get("spiceUncertain", False), abs((row["price"] or 0) - per_dish),
+                    row.get("spiceUncertain", False),
+                    -float(row.get("preferenceScore") or 0),
+                    abs((row["price"] or 0) - per_dish),
                     row["name"],
                 ))
             else:
                 options.sort(key=lambda row: (
-                    row.get("spiceUncertain", False), row.get("price") is None,
+                    row.get("spiceUncertain", False),
+                    -float(row.get("preferenceScore") or 0),
+                    row.get("price") is None,
                     row.get("price") or 0,
                 ))
             picked.append(options[0])

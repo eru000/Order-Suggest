@@ -15,6 +15,7 @@ from menu_semantics import (
     spice_exceeds_limit,
     strict_spice_limit,
 )
+from menu_vocabulary import narrow_like_terms
 from observability import emit
 from table_menu import compose_table, describe_unmet, diagnose_table, is_shared_table
 
@@ -327,6 +328,12 @@ def _recommend_impl(
     }
     preferred_dish = prefs.get("preferredDish")
     liked_terms = [str(value).casefold() for value in prefs.get("likes", [])]
+    # 整詞比不到時的退路：「鵝肉」在鵝肉店一道都對不到（菜名是鵝油／鵝頭／鵝鍋）。
+    liked_narrow = [
+        word.casefold()
+        for value in prefs.get("likes", [])
+        for word in narrow_like_terms(str(value))
+    ]
     spice_target = spice_profile.get("target")
     for item in candidates:
         raw_semantic = item.get("semantic")
@@ -340,8 +347,12 @@ def _recommend_impl(
         )
         preferred = _preferred(item, preferred_dish)
         score = 1.0 if preferred else 0.0
-        if any(term in str(item["name"]).casefold() for term in liked_terms):
+        name_cf = str(item["name"]).casefold()
+        if any(term in name_cf for term in liked_terms):
             score += 0.8
+        elif any(term in name_cf for term in liked_narrow):
+            # 食材字命中比整詞命中弱：整詞說得更明確，不該被退路蓋過去。
+            score += 0.4
         raw_spice = semantic.get("spice")
         spice_data = dict(raw_spice) if isinstance(raw_spice, dict) else {}
         item_spice = spice_data.get("max")

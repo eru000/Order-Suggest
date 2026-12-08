@@ -167,7 +167,15 @@ def _budget(text: str) -> tuple[float | None, str]:
     )
     if is_budget_clear(text):
         return None, "total"
-    if not re.search(r"預算|不超過|最多|上限|元|塊|圓|NT|以內|以下", text, re.I):
+    # 「150內」沒有單位也沒有「以」，守門式原本擋掉整句，預算讀不到而且不會報錯
+    # （2026-12-08 展示實測：「推薦一份套餐 150內的」推出 $215）。數字緊接「內」
+    # 才算，才不會被「內用」誤觸發。
+    if not re.search(
+        r"預算|不超過|最多|上限|元|塊|圓|NT|以內|以下|左右|上下|控制在|大概|差不多"
+        r"|每人|一人|人均|\d\s*內(?!用)|[花抓]\s*\d",
+        text,
+        re.I,
+    ):
         return None, "total"
     match = patterns[0].search(text)
     amount = float(match.group(1)) if match else None
@@ -206,7 +214,7 @@ LIKE_CUES = re.compile(r"(?<![不別沒])(?:想吃|愛吃|要吃|想喝|想點|�
 # 「雞」，比漏抓還糟——漏抓只是少加分，錯抓會推薦到完全不相干的品項。
 # 「排除」「別放」「不放」「不加」也是排除（封存組「別放白菜類」「先排除咖哩」實測漏抓）。
 _DISLIKE_CUES = (
-    r"不要(?!避開)|不(?:敢|想|愛)?吃|不喜歡|忌口|(?<!不用|不必|取消|不要)避開"
+    r"不要(?!避開)|不(?:敢|想|愛|能)?吃|不喜歡|忌口|(?<!不用|不必|取消|不要)避開"
     r"|(?<!取消)(?<!不用)排除|別放|不放|別加|不加"
 )
 # 「菇菇這次也先不要」：食材在前、否定在句尾（封存組實測漏抓）
@@ -352,6 +360,12 @@ def parse_preferences(
     for pattern in allergy_patterns:
         for match in pattern.finditer(source):
             for term in _split_terms(match.group(1)):
+                # 「對牛肉過敏」「我對海鮮過敏」兩條式子都會命中，第二條沒有「對」的
+                # 錨點，會多抓出「對牛肉」「我對海鮮」。食材名不會含「對」，也不會以
+                # 人稱代名詞開頭，兩者都削掉；削完若與第一條重複會在下面被去重。
+                if "對" in term:
+                    term = term.rsplit("對", 1)[-1] or term
+                term = re.sub(r"^(?:我|你|妳|他|她|本人)+", "", term) or term
                 canonical = _canonical_allergen(term) or term
                 if canonical not in parsed.allergens:
                     parsed.allergens.append(canonical)

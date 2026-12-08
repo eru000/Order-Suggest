@@ -25,6 +25,24 @@ SEAFOOD_TERMS: tuple[str, ...] = (
     "魚", "蝦", "蟹", "海鮮", "花枝", "小卷", "中卷", "魷魚", "蛤", "蚵",
     "干貝", "鮑魚", "軟絲", "刺身", "壽司", "生魚",
 )
+
+
+def narrow_like_terms(term: str) -> tuple[str, ...]:
+    """偏好詞整詞比不到時，退而求其次要比的食材字。
+
+    偏好詞原本只做整詞子字串比對：使用者在鵝肉店說「我想吃鵝肉」，而菜名是
+    鵝油高麗菜、鹽酥鵝頭、鵝油桂竹筍、人參布袋鵝鍋——沒有一道含「鵝肉」三個字，
+    於是一道鵝都推不出來。這裡取偏好詞裡出現的肉類與海鮮字當退路。
+
+    「肉」本身太寬鬆（幾乎每道葷菜都有），排除掉，否則「牛肉」會把整份菜單都命中。
+    """
+    text = str(term).strip()
+    if not text:
+        return ()
+    return tuple(
+        word for word in (*MEAT_TERMS, *SEAFOOD_TERMS)
+        if word != "肉" and word in text and word != text
+    )
 # 寫了這些字就是青菜，不管旁邊有沒有肉（鵝油高麗菜是青菜）。
 VEGETABLE_TERMS: tuple[str, ...] = (
     "時蔬", "青菜", "野菜", "蔬菜", "沙拉", "高麗菜", "花椰", "地瓜葉",

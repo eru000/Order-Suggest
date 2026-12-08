@@ -15,6 +15,7 @@ from menu_semantics import (
     spice_exceeds_limit,
     strict_spice_limit,
 )
+from menu_vocabulary import narrow_like_terms
 from recommendation import _flatten_menu
 from table_menu import is_shared_table
 
@@ -195,7 +196,14 @@ def eligible(
             total is None or total >= prefs["cheaperThan"]
         ):
             continue
-        likes = sum(str(term) in name for term in prefs.get("likes", []))
+        # 整詞比不到時退而比食材字，否則在鵝肉店說「想吃鵝肉」會一道都對不到
+        # （菜名是鵝油高麗菜、鹽酥鵝頭、人參布袋鵝鍋）。
+        likes = sum(
+            1
+            for term in prefs.get("likes", [])
+            if str(term) in name
+            or any(word in name for word in narrow_like_terms(str(term)))
+        )
         soft_score = 0
         evidence = []
         if maximum_spice == 0 and spice.get("known") and spice.get("max") == 0:
