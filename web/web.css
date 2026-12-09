@@ -334,7 +334,7 @@ h1, h2, h3,
 }
 
 [data-theme="dark"] .restaurant-select:hover {
-  background: #475569;
+  background: #3D342A;
 }
 
 [data-theme="dark"] .restaurant-info {
@@ -521,7 +521,7 @@ h1, h2, h3,
   min-width: 0;
   padding: 9px;
   border: 1px solid var(--border);
-  border-left: 3px solid #2563eb;
+  border-left: 3px solid var(--accent-solid);
   border-radius: 8px;
   background: var(--surface-strong);
 }
@@ -1344,7 +1344,7 @@ h1, h2, h3,
   padding: 10px 14px;
   border-radius: 12px;
   border: none;
-  background: linear-gradient(135deg, var(--primary), var(--primary-2));
+  background: var(--primary);
   color: #fff;
   cursor: pointer;
   font-weight: 700;
@@ -2993,7 +2993,7 @@ h1, h2, h3,
 
 .vision-btn.primary {
   border-color: transparent;
-  background: linear-gradient(135deg, var(--primary), var(--primary-2));
+  background: var(--primary);
   color: #fff;
 }
 
@@ -3034,7 +3034,7 @@ h1, h2, h3,
   }
 
   .vision-btn.primary:hover:not(:disabled) {
-    background: linear-gradient(135deg, var(--primary), var(--primary-2));
+    background: var(--primary);
     opacity: 0.92;
   }
 }
@@ -3157,9 +3157,11 @@ h1, h2, h3,
    ====================================================================== */
 
 :root {
-  --navy: #202a56;
-  --navy-dark: #171f43;
-  --navy-light: #303d70;
+  /* 原本是深藍，改成深褐：藍在食品設計上是抑制食慾的顏色，而深褐 + 金 + 紙
+     是台灣老派餐館招牌的經典組合。變數名維持 --navy 以免動到 20 處引用。 */
+  --navy: #3A2318;
+  --navy-dark: #291810;
+  --navy-light: #55392A;
   --gold: #c99a24;
   --gold-dark: #a87b16;
   --gold-light: #dfbd61;
@@ -3176,7 +3178,11 @@ h1, h2, h3,
   --console-danger: #8a4038;
 
   --font-ui: "Noto Sans TC", "Microsoft JhengHei", Arial, sans-serif;
-  --font-display: "Noto Sans TC", "Microsoft JhengHei", Arial, sans-serif;
+  /* 標題改襯線：實體菜單傳統上就是襯線排版，這一項比配色更快把「軟體介面」
+     拉成「餐飲」。內文維持無襯線。鏈尾刻意收在無襯線而不是 serif——
+     離線載不到 Noto Serif TC 時，Windows 的預設 serif 是新細明體，更難看。 */
+  --font-display: "Noto Serif TC", "Source Han Serif TC", "Songti TC", Georgia,
+                  "Microsoft JhengHei", sans-serif;
   --bg-canvas: var(--page-bg);
   --bg-surface: var(--panel-bg);
   --bg-raised: var(--panel-bg-alt);
@@ -3187,13 +3193,15 @@ h1, h2, h3,
   --text-primary: var(--console-text);
   --text-secondary: #4f4c47;
   --text-tertiary: var(--console-muted);
-  --accent-tint: var(--navy-light);
-  --accent-solid: var(--navy);
-  --accent-hover: var(--navy-dark);
-  --accent-pressed: #101630;
-  --accent-text: var(--navy);
-  --accent-subtle: #e1e3ee;
-  --accent-border: #7e86aa;
+  /* 主操作色獨立成磚紅，不再跟著導覽列的深褐走：深褐按鈕在紙色底上太悶。
+     #B4502E 配白字 5.12:1、在紙底上 4.9:1，都過 AA。 */
+  --accent-tint: #C25A36;
+  --accent-solid: #B4502E;
+  --accent-hover: #9C4327;
+  --accent-pressed: #85381F;
+  --accent-text: #9C4327;
+  --accent-subtle: #F6E7DF;
+  --accent-border: #D9B3A0;
   --success: var(--console-success);
   --warning: var(--console-warning);
   --danger: var(--console-danger);
@@ -3202,7 +3210,7 @@ h1, h2, h3,
   --material-chrome: var(--panel-bg);
   --material-thick: var(--panel-bg);
   --material-thin: var(--panel-bg-alt);
-  --material-scrim: rgba(23, 31, 67, 0.54);
+  --material-scrim: rgba(42, 35, 24, 0.54);
   --material-blur: none;
   --material-blur-thick: none;
   --radius-sm: 2px;
@@ -3238,17 +3246,17 @@ h1, h2, h3,
 }
 
 [data-theme="dark"] {
-  --page-bg: #171a25;
-  --panel-bg: #242838;
-  --panel-bg-alt: #2d3244;
-  --panel-bg-strong: #353a4c;
-  --console-border: #73798d;
-  --console-border-light: #51576b;
+  --page-bg: #1A1512;
+  --panel-bg: #272019;
+  --panel-bg-alt: #322A22;
+  --panel-bg-strong: #3D342A;
+  --console-border: #8A8072;
+  --console-border-light: #5E5547;
   --console-text: #f0ede4;
   --console-muted: #b7b3aa;
-  --navy: #1b2550;
-  --navy-dark: #101735;
-  --navy-light: #3d4d87;
+  --navy: #2E1D14;
+  --navy-dark: #1E120B;
+  --navy-light: #4E3627;
   --gold: #c99a24;
   --gold-dark: #9a7217;
   --gold-light: #e0bc5a;
@@ -3262,13 +3270,13 @@ h1, h2, h3,
   --text-primary: var(--console-text);
   --text-secondary: #d2cec4;
   --text-tertiary: var(--console-muted);
-  --accent-tint: #8996c9;
-  --accent-solid: #4d5f9e;
-  --accent-hover: #6474ae;
-  --accent-pressed: #394a84;
-  --accent-text: #d4dbff;
-  --accent-subtle: #303959;
-  --accent-border: #7783af;
+  --accent-tint: #E0714A;
+  --accent-solid: #B4502E;
+  --accent-hover: #C96140;
+  --accent-pressed: #9C4327;
+  --accent-text: #EFB49B;
+  --accent-subtle: #3A2219;
+  --accent-border: #8A5540;
   --danger-subtle: #4d302d;
   --material-chrome: var(--panel-bg);
   --material-thick: var(--panel-bg);
@@ -3277,9 +3285,9 @@ h1, h2, h3,
   --material-edge-hairline: var(--console-border);
   --surface: var(--panel-bg);
   --surface-strong: var(--panel-bg-alt);
-  --primary: #7484be;
-  --primary-2: #7484be;
-  --primary-soft: #303959;
+  --primary: #D4714C;
+  --primary-2: #D4714C;
+  --primary-soft: #3A2219;
   --fg: var(--console-text);
   --fg-muted: var(--console-muted);
   --border: var(--console-border);
@@ -3351,7 +3359,7 @@ textarea:focus-visible,
   min-height: 0;
   color: #fff;
   background: var(--navy);
-  border-bottom: 1px solid #0e1534;
+  border-bottom: 1px solid #1B0F08;
 }
 
 .global-brand {
@@ -3378,7 +3386,9 @@ textarea:focus-visible,
 }
 
 .brand-name {
-  font-size: 12px;
+  font-size: 13px;
+  font-family: var(--font-display);
+  letter-spacing: 0.02em;
 }
 
 .global-nav-label {
@@ -3702,12 +3712,12 @@ textarea:focus-visible,
 }
 
 .chat-list-row.active {
-  background: #d9ddea;
+  background: #EDE2D6;
   box-shadow: inset 3px 0 var(--navy);
 }
 
 [data-theme="dark"] .chat-list-row.active {
-  background: #343d60;
+  background: #3A2E24;
 }
 
 .chat-list-item {
@@ -3925,7 +3935,7 @@ textarea:focus-visible,
 }
 
 [data-theme="dark"] .message.user .bubble::before {
-  color: #b6c2f0;
+  color: #E3BFA8;
 }
 
 .bubble.loading {
@@ -3994,12 +4004,12 @@ textarea:focus-visible,
 
 [data-theme="dark"] .chat-input,
 [data-theme="dark"] #input {
-  background: #202534;
+  background: #221C16;
 }
 
 [data-theme="dark"] input::placeholder,
 [data-theme="dark"] textarea::placeholder {
-  color: #aeb4c8;
+  color: #B5A99B;
   opacity: 1;
 }
 
@@ -4730,7 +4740,7 @@ textarea:focus-visible,
 
 [data-theme="dark"] .vision-drop:hover,
 [data-theme="dark"] .vision-drop.is-dragging {
-  background: #343d60;
+  background: #3A2E24;
 }
 
 .vision-drop-icon {
@@ -5074,9 +5084,11 @@ textarea:focus-visible,
    ====================================================================== */
 
 :root {
-  --navy: #193252;
-  --navy-dark: #10243d;
-  --navy-light: #294b72;
+  /* 深褐取代深藍。藍在食品設計上抑制食慾；深褐 + 金 + 紙是台灣餐館招牌的
+     經典組合，而且更貼近這層原本就想做的「點餐小票」語彙。 */
+  --navy: #3B2419;
+  --navy-dark: #2A1911;
+  --navy-light: #57392A;
   --gold: #d89a1d;
   --gold-dark: #ae7410;
   --gold-light: #f0c76b;
@@ -5086,24 +5098,24 @@ textarea:focus-visible,
   --panel-bg-strong: #e4ded1;
   --console-border: #8a877f;
   --console-border-light: #b7b1a6;
-  --console-text: #172234;
-  --console-muted: #667080;
+  --console-text: #241C16;
+  --console-muted: #74685C;
   --content-max: 900px;
   --sidebar-w: 252px;
 }
 
 [data-theme="dark"] {
-  --page-bg: #171d25;
-  --panel-bg: #242a31;
-  --panel-bg-alt: #2c333b;
-  --panel-bg-strong: #343c45;
-  --console-border: #727b85;
-  --console-border-light: #4e5863;
-  --console-text: #f3efe6;
-  --console-muted: #b7c0cb;
-  --navy: #142b49;
-  --navy-dark: #0c1d32;
-  --navy-light: #31567e;
+  --page-bg: #1A1512;
+  --panel-bg: #272019;
+  --panel-bg-alt: #322A22;
+  --panel-bg-strong: #3D342A;
+  --console-border: #8A8072;
+  --console-border-light: #5E5547;
+  --console-text: #F3EFE6;
+  --console-muted: #B5A99B;
+  --navy: #2E1D14;
+  --navy-dark: #1E120B;
+  --navy-light: #4E3627;
   --gold: #dda331;
   --gold-dark: #b17b18;
   --gold-light: #f1ca70;
@@ -5139,7 +5151,7 @@ textarea:focus-visible,
 }
 
 .brand-lockup small {
-  color: #aebbd0;
+  color: #D5C0AE;
   font-size: 8px;
   font-weight: 600;
   letter-spacing: 0.16em;
@@ -5311,12 +5323,12 @@ textarea:focus-visible,
 }
 
 .chat-list-row.active {
-  background: #e4e9ef;
+  background: #EFE6DA;
   box-shadow: inset 3px 0 var(--navy);
 }
 
 [data-theme="dark"] .chat-list-row.active {
-  background: #303d4d;
+  background: #332A22;
 }
 
 .data-panel,

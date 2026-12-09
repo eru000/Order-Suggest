@@ -274,24 +274,6 @@ def _fallback_format(rec: Dict[str, object]) -> str:
     budget = meta.get("budget") if isinstance(meta, dict) else None
     need_drink = meta.get("needDrink") if isinstance(meta, dict) else False
 
-    def combo_name() -> str:
-        tags: List[str] = []
-        if isinstance(people, int) and people >= 5:
-            tags.append("多人聚餐")
-        elif isinstance(people, int) and people == 2:
-            tags.append("雙人小酌")
-        elif isinstance(people, int) and people == 3:
-            tags.append("三人分享")
-        if isinstance(budget, (int, float)):
-            if budget <= 2000:
-                tags.append("精省")
-            elif budget >= 4000:
-                tags.append("豪華")
-        if need_drink:
-            tags.append("含飲料")
-        tags.append("暖心組合")
-        return "·".join(tags)
-
     def classify_section(item: Dict[str, object]) -> str:
         return str(item.get("type") or "main")
 
@@ -299,7 +281,7 @@ def _fallback_format(rec: Dict[str, object]) -> str:
         price = item.get("price")
         effective = item.get("effectivePrice")
         if isinstance(price, (int, float)):
-            label = f"約 $ {price:.0f}"
+            label = f"約 ${price:.0f}"
             fallback = float(price)
         else:
             fallback = float(effective) if isinstance(effective, (int, float)) else 350.0
@@ -307,16 +289,20 @@ def _fallback_format(rec: Dict[str, object]) -> str:
         return label, fallback
 
     def enrich_reason(item: Dict[str, object]) -> str:
-        base = (item.get("reason") or "符合你的條件").strip()
-        itype = classify_section(item)
-        extra = ""
-        if itype == "drink":
-            extra = "，一起暢飲解膩"
-        elif itype == "veggie":
-            extra = "，補充青菜更清爽"
-        elif itype == "core":
-            extra = "，當聚餐主角最適合"
-        return base + extra
+        """只留真正帶資訊的理由。
+
+        合菜路徑的 reason 是「一桌菜的青菜」，而它已經印在分類標題上；單點路徑的
+        「符合你的條件」則什麼都沒說。兩種都是冗餘標籤。「一起暢飲解膩」這類後綴
+        是純填充語，一併移除。
+        """
+        base = str(item.get("reason") or "").strip()
+        if not base or base == "符合你的條件" or base.startswith("一桌菜的"):
+            return ""
+        if base.startswith("搭配") and len(base) <= 6:
+            return ""
+        if base in {"額外推薦", "主餐推薦", "推薦"}:
+            return ""
+        return base
 
     # 推薦引擎實際產生的 type 是 main / side / drink / dessert / other（單點路徑）
     # 與青菜、湯鍋、主食、肉類、海鮮、蛋豆腐、點心、其他（合菜路徑的桶名）。下面的
@@ -324,38 +310,38 @@ def _fallback_format(rec: Dict[str, object]) -> str:
     # order 清單是寫死的，於是那些 section 一個都不會被印出來——合菜情境推了
     # 六道菜只列出一杯飲料，小計卻照六道算，金額對、清單不對。
     SECTION_TITLES = {
-        "side": "🥬 配菜",
-        "dessert": "🍧 甜點 / 收尾",
-        "other": "🍽️ 其他推薦",
-        "青菜": "🥬 青菜",
-        "湯鍋": "🍲 湯鍋",
-        "主食": "🍚 主食",
-        "肉類": "🥩 肉類",
-        "海鮮": "🦐 海鮮",
-        "蛋豆腐": "🥚 蛋豆腐",
-        "點心": "🍧 點心",
-        "其他": "🍽️ 其他推薦",
+        "side": "配菜",
+        "dessert": "甜點",
+        "other": "其他",
+        "青菜": "青菜",
+        "湯鍋": "湯鍋",
+        "主食": "主食",
+        "肉類": "肉類",
+        "海鮮": "海鮮",
+        "蛋豆腐": "蛋豆腐",
+        "點心": "點心",
+        "其他": "其他",
     }
 
     sections = {
         "core": {
-            "title": "🥘 核心主鍋 / 主菜",
+            "title": "主菜",
             "items": [],
         },
         "main": {
-            "title": "🍽️ 分享菜",
+            "title": "分享菜",
             "items": [],
         },
         "veggie": {
-            "title": "🥬 時蔬解膩",
+            "title": "青菜",
             "items": [],
         },
         "drink": {
-            "title": "🍹 飲品",
+            "title": "飲品",
             "items": [],
         },
         "sweet": {
-            "title": "🍧 甜點 / 收尾",
+            "title": "甜點",
             "items": [],
         },
     }
@@ -366,16 +352,19 @@ def _fallback_format(rec: Dict[str, object]) -> str:
             continue
         label, numeric = price_text(item)
         subtotal += numeric
+        category = str(item.get("category") or "").strip()
+        if category in {"其他", "菜色", "菜單", "未分類", ""}:
+            category = ""
         entry = {
             "name": item.get("name") or "菜品",
-            "category": item.get("category") or "菜色",
+            "category": category,
             "price_label": label,
             "reason": enrich_reason(item),
         }
         section_key = classify_section(item)
         sections.setdefault(
             section_key,
-            {"title": SECTION_TITLES.get(section_key, f"🍽️ {section_key}"), "items": []},
+            {"title": SECTION_TITLES.get(section_key, str(section_key)), "items": []},
         )["items"].append(entry)
 
     rate = meta.get("serviceRate", 0.1) if isinstance(meta, dict) else 0.1
@@ -387,14 +376,17 @@ def _fallback_format(rec: Dict[str, object]) -> str:
     intro_bits: List[str] = []
     if isinstance(people, int):
         intro_bits.append(f"{people} 位用餐")
-    intro_bits.append("不辣" if any("不辣" in str((item.get("reason") or "")) for item in items) else "口味依偏好")
+    if any("不辣" in str((item.get("reason") or "")) for item in items):
+        intro_bits.append("不辣")
     if need_drink:
         intro_bits.append("含飲料")
     if isinstance(budget, (int, float)):
         intro_bits.append(f"預算 ≤ ${int(budget)}")
-    intro = "、".join(intro_bits) if intro_bits else "需求已更新"
-    lines.append(f"收到！{intro}。")
-    lines.append(f"我幫你排出 **{combo_name()}**，每一道都有簡單理由：")
+    # 這行保留的理由：它是使用者唯一能確認「系統有沒有讀懂我的條件」的地方
+    # （2026-12-08 實測「150內」沒被讀成預算，就是靠這行才看得出來），所以不是
+    # 複述而是回饋。但去掉「收到！」這種客套，以及沒有資訊量的「口味依偏好」。
+    if intro_bits:
+        lines.append("、".join(intro_bits))
 
     # 固定清單以外的 section 要補進來，否則就是上面講的那個漏品項的 bug。
     # 飲料與甜點排最後：合菜的桶名是動態補上的，若沿用舊的固定順序，
@@ -410,30 +402,34 @@ def _fallback_format(rec: Dict[str, object]) -> str:
         lines.append("")
         lines.append(sec["title"])
         for entry in sec["items"]:
-            lines.append(
-                f"- 【{entry['name']}】（{entry['category']}）{entry['price_label']} —— {entry['reason']}"
-            )
+            row = f"- 【{entry['name']}】"
+            if entry["category"]:
+                row += f"（{entry['category']}）"
+            row += entry["price_label"]
+            if entry["reason"]:
+                row += f" —— {entry['reason']}"
+            lines.append(row)
 
     lines.append("")
-    lines.append(" 預算試算")
-    lines.append(f"餐點小計：約 $ {subtotal:.0f}")
+    lines.append("預算試算")
+    lines.append(f"餐點小計：約 ${subtotal:.0f}")
     if service_fee is None:
         lines.append("服務費：菜單沒有標示，結帳金額請向店家確認")
     else:
-        lines.append(f"{rate * 100:g}% 服務費：約 $ {service_fee:.0f}")
-        lines.append(f"總計：約 $ {total:.0f}")
+        lines.append(f"{rate * 100:g}% 服務費：約 ${service_fee:.0f}")
+        lines.append(f"總計：約 ${total:.0f}")
     if isinstance(budget, (int, float)):
         diff = float(budget) - total
         if diff >= 0:
-            lines.append(f"離預算還有約 $ {diff:.0f} 的緩衝，可再加點白飯或甜點。")
+            lines.append(f"離預算還有約 ${diff:.0f}")
         else:
-            lines.append(f"目前約超出預算 $ {abs(diff):.0f}，可視需求刪減或換成更平價的菜。")
+            lines.append(f"超出預算約 ${abs(diff):.0f}")
 
     # 移除小提醒訊息
     # lines.append("")
     # lines.append(" 小提醒：如果想調整份量或菜色方向，直接跟我說，例如加海鮮、換辣味、或再多一壺飲料。")
 
-    lines.append("\n這組合可以嗎？需要我再微調或換一套不同風格的嗎？")
+    lines.append("\n可以說「換一道」「不要辣」或「再便宜一點」調整。")
 
     return "\n".join(lines)
 

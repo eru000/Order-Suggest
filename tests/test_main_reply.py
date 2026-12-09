@@ -87,22 +87,22 @@ class FallbackTemplateTest(unittest.TestCase):
             item("燙青菜", 40, "veggie"),
             item("酸菜白肉鍋", 380, "core"),
         ]))
-        positions = [text.index(x) for x in ("核心主鍋", "時蔬解膩", "飲品")]
+        positions = [text.index(x) for x in ("主菜", "青菜", "飲品")]
         self.assertEqual(positions, sorted(positions), "區段順序應為 core → veggie → drink")
         self.assertIn("【酸菜白肉鍋】", text)
 
     def test_service_fee_is_ten_percent_of_subtotal(self):
         text = main._fallback_format(rec([item("A", 100), item("B", 200)]))
-        self.assertIn("餐點小計：約 $ 300", text)
-        self.assertIn("10% 服務費：約 $ 30", text)
-        self.assertIn("總計：約 $ 330", text)
+        self.assertIn("餐點小計：約 $300", text)
+        self.assertIn("10% 服務費：約 $30", text)
+        self.assertIn("總計：約 $330", text)
 
     def test_budget_surplus_and_overrun_use_different_wording(self):
         under = main._fallback_format(rec([item("A", 100)], budget=1000))
-        self.assertIn("離預算還有約 $ 890", under)
+        self.assertIn("離預算還有約 $890", under)
 
         over = main._fallback_format(rec([item("A", 1000)], budget=500))
-        self.assertIn("超出預算 $ 600", over)
+        self.assertIn("超出預算約 $600", over)
 
     def test_market_price_item_is_labelled_and_estimated_at_350(self):
         """時價品項會被當成 350 元計入小計，而畫面上只說「時價」。
@@ -112,13 +112,12 @@ class FallbackTemplateTest(unittest.TestCase):
         """
         text = main._fallback_format(rec([item("時價海鮮", None)]))
         self.assertIn("價格為時價，可現場再確認", text)
-        self.assertIn("餐點小計：約 $ 350", text)
+        self.assertIn("餐點小計：約 $350", text)
 
     def test_intro_mentions_people_and_drinks(self):
         text = main._fallback_format(rec([item("A", 100)], people=5, needDrink=True))
         self.assertIn("5 位用餐", text)
         self.assertIn("含飲料", text)
-        self.assertIn("多人聚餐", text)
 
 
 class MenuPromptTest(unittest.TestCase):
